@@ -1,0 +1,14 @@
+{
+    "name": "platform/shared",
+    "description": "Shared contracts and base classes for Equipment Rental Platform",
+    "type": "library",
+    "autoload": {
+        "psr-4": {
+            "Platform\\Shared\\": "src/"
+        }
+    },
+    "require": {
+        "php": "^8.3",
+        "illuminate/support": "^11.0"
+    }
+}

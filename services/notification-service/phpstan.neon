@@ -1,0 +1,12 @@
+parameters:
+    level: max
+    paths:
+        - app
+        - config
+        - database
+        - routes
+        - tests
+    excludePaths:
+        - tests/*.php
+    checkMissingIterableValueType: false
+    checkGenericClassInNonGenericPhp: false

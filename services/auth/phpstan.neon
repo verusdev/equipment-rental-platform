@@ -1,0 +1,10 @@
+parameters:
+    level: 8
+    paths:
+        - app
+        - database
+        - tests
+    universalObjectCratesClasses:
+        - Platform\Shared\DTO\AbstractDTO
+    ignoreErrors:
+        - '#Unsafe usage of new static#'

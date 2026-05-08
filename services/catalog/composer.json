@@ -1,0 +1,59 @@
+{
+    "name": "platform/catalog-service",
+    "type": "project",
+    "require": {
+        "php": "^8.3",
+        "laravel/framework": "^11.0",
+        "spatie/laravel-medialibrary": "^11.5",
+        "php-amqplib/php-amqplib": "^3.6",
+        "platform/shared": "@dev"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.14",
+        "phpstan/phpstan": "^1.10",
+        "nunomaduro/larastan": "^2.9",
+        "pestphp/pest": "^3.0",
+        "pestphp/pest-plugin-laravel": "^3.0",
+        "knuckleswtf/scribe": "^4.38"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/",
+            "Database\\Factories\\": "database/factories/",
+            "Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../../shared",
+            "options": {
+                "symlink": true
+            }
+        }
+    ],
+    "config": {
+        "optimize-autoloader": true,
+        "preferred-install": "dist",
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "scripts": {
+        "post-autoload-dump": [
+            "@php artisan package:discover --ansi"
+        ],
+        "test": "./vendor/bin/pest --coverage",
+        "lint": "./vendor/bin/phpstan analyse --memory-limit=1G",
+        "format": "./vendor/bin/pint",
+        "docs": "./vendor/bin/scribe:generate"
+    }
+}

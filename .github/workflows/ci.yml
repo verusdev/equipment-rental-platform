@@ -1,0 +1,184 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - auth
+          - catalog
+          - booking
+          - billing
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: test_db
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_pgsql, mbstring, zip, bcmath
+          coverage: pcov
+          tools: composer:v2
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache
+          key: ${{ runner.os }}-composer-${{ matrix.service }}-${{ hashFiles(format('services/{0}/composer.lock', matrix.service)) }}
+          restore-keys: |
+            ${{ runner.os }}-composer-${{ matrix.service }}-
+
+      - name: Install dependencies
+        working-directory: services/${{ matrix.service }}
+        run: |
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+          if [ -d "../../shared" ]; then
+            composer require platform/shared:@dev --dev
+          fi
+
+      - name: Setup environment
+        working-directory: services/${{ matrix.service }}
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          sed -i 's/DB_HOST=.*/DB_HOST=127.0.0.1/' .env
+          sed -i 's/DB_DATABASE=.*/DB_DATABASE=test_db/' .env
+          sed -i 's/DB_USERNAME=.*/DB_USERNAME=test_user/' .env
+          sed -i 's/DB_PASSWORD=.*/DB_PASSWORD=test_secret/' .env
+          sed -i 's/REDIS_HOST=.*/REDIS_HOST=127.0.0.1/' .env
+          sed -i 's/REDIS_PASSWORD=.*/REDIS_PASSWORD=/' .env
+          sed -i 's/QUEUE_CONNECTION=.*/QUEUE_CONNECTION=sync/' .env
+          sed -i 's/CACHE_STORE=.*/CACHE_STORE=file/' .env
+
+      - name: Run migrations
+        working-directory: services/${{ matrix.service }}
+        run: php artisan migrate --force
+
+      - name: Run tests with coverage
+        working-directory: services/${{ matrix.service }}
+        run: ./vendor/bin/pest --coverage --min=80 --coverage-clover=coverage.xml
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: services/${{ matrix.service }}/coverage.xml
+          flags: ${{ matrix.service }}
+          fail_ci_if_error: false
+
+  lint:
+    name: ${{ matrix.service }} lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - auth
+          - catalog
+          - booking
+          - billing
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_pgsql, mbstring, zip, bcmath
+          tools: composer:v2
+
+      - name: Install dependencies
+        working-directory: services/${{ matrix.service }}
+        run: |
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Laravel Pint
+        working-directory: services/${{ matrix.service }}
+        run: ./vendor/bin/pint --test
+
+      - name: PHPStan
+        working-directory: services/${{ matrix.service }}
+        run: ./vendor/bin/phpstan analyse --memory-limit=1G --error-format=github
+
+  openapi:
+    name: Generate OpenAPI
+    runs-on: ubuntu-latest
+    needs: [test, lint]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_pgsql, mbstring, zip
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: |
+          for service in auth catalog booking billing; do
+            echo "Installing $service..."
+            cd "services/$service"
+            composer install --no-interaction --prefer-dist
+            cd ../..
+          done
+
+      - name: Generate Scribe docs
+        run: |
+          for service in auth catalog booking billing; do
+            echo "Generating docs for $service..."
+            cd "services/$service"
+            php artisan scribe:generate --no-interaction 2>/dev/null || true
+            cd ../..
+          done
+
+      - name: Upload docs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-docs
+          path: |
+            services/auth/public/docs
+            services/catalog/public/docs
+            services/booking/public/docs
+            services/billing/public/docs
+          if-no-files-found: ignore

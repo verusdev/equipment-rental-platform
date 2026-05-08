@@ -1,0 +1,294 @@
+services:
+  # ===== GATEWAY =====
+  gateway:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gateway/logs:/var/log/nginx
+    depends_on:
+      auth:
+        condition: service_started
+      catalog:
+        condition: service_started
+      booking:
+        condition: service_started
+      billing:
+        condition: service_started
+    networks:
+      - platform
+
+  # ===== INFRASTRUCTURE =====
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-platform}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-platform_secret}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - platform
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_secret}
+    volumes:
+      - redis_data:/data
+    networks:
+      - platform
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secret}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===== AUTH SERVICE =====
+  auth_db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: ${AUTH_DB:-auth_service}
+      POSTGRES_USER: ${AUTH_DB_USER:-auth_service}
+      POSTGRES_PASSWORD: ${AUTH_DB_PASS:-auth_secret}
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+    networks:
+      - platform
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AUTH_DB_USER:-auth_service}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  auth:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: auth
+    volumes:
+      - ./services/auth:/var/www/html
+      - /var/www/html/vendor
+    environment:
+      APP_NAME: "Auth Service"
+      APP_ENV: ${APP_ENV:-local}
+      APP_KEY: ${AUTH_APP_KEY}
+      APP_DEBUG: "true"
+      DB_CONNECTION: pgsql
+      DB_HOST: auth_db
+      DB_PORT: 5432
+      DB_DATABASE: ${AUTH_DB:-auth_service}
+      DB_USERNAME: ${AUTH_DB_USER:-auth_service}
+      DB_PASSWORD: ${AUTH_DB_PASS:-auth_secret}
+      CACHE_DRIVER: redis
+      QUEUE_CONNECTION: rabbitmq
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-platform}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-platform_secret}
+      RABBITMQ_VHOST: /
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      REDIS_PORT: 6379
+    depends_on:
+      auth_db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - platform
+
+  # ===== CATALOG SERVICE =====
+  catalog_db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: ${CATALOG_DB:-catalog_service}
+      POSTGRES_USER: ${CATALOG_DB_USER:-catalog_service}
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASS:-catalog_secret}
+    volumes:
+      - catalog_db_data:/var/lib/postgresql/data
+    networks:
+      - platform
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CATALOG_DB_USER:-catalog_service}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  catalog:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: catalog
+    volumes:
+      - ./services/catalog:/var/www/html
+      - /var/www/html/vendor
+    environment:
+      APP_NAME: "Catalog Service"
+      APP_ENV: ${APP_ENV:-local}
+      APP_KEY: ${CATALOG_APP_KEY}
+      APP_DEBUG: "true"
+      DB_CONNECTION: pgsql
+      DB_HOST: catalog_db
+      DB_PORT: 5432
+      DB_DATABASE: ${CATALOG_DB:-catalog_service}
+      DB_USERNAME: ${CATALOG_DB_USER:-catalog_service}
+      DB_PASSWORD: ${CATALOG_DB_PASS:-catalog_secret}
+      CACHE_DRIVER: redis
+      QUEUE_CONNECTION: rabbitmq
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-platform}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-platform_secret}
+      RABBITMQ_VHOST: /
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      REDIS_PORT: 6379
+    depends_on:
+      catalog_db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - platform
+
+  # ===== BOOKING SERVICE =====
+  booking_db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: ${BOOKING_DB:-booking_service}
+      POSTGRES_USER: ${BOOKING_DB_USER:-booking_service}
+      POSTGRES_PASSWORD: ${BOOKING_DB_PASS:-booking_secret}
+    volumes:
+      - booking_db_data:/var/lib/postgresql/data
+    networks:
+      - platform
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${BOOKING_DB_USER:-booking_service}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  booking:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: booking
+    volumes:
+      - ./services/booking:/var/www/html
+      - /var/www/html/vendor
+    environment:
+      APP_NAME: "Booking Service"
+      APP_ENV: ${APP_ENV:-local}
+      APP_KEY: ${BOOKING_APP_KEY}
+      APP_DEBUG: "true"
+      DB_CONNECTION: pgsql
+      DB_HOST: booking_db
+      DB_PORT: 5432
+      DB_DATABASE: ${BOOKING_DB:-booking_service}
+      DB_USERNAME: ${BOOKING_DB_USER:-booking_service}
+      DB_PASSWORD: ${BOOKING_DB_PASS:-booking_secret}
+      CACHE_DRIVER: redis
+      QUEUE_CONNECTION: rabbitmq
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-platform}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-platform_secret}
+      RABBITMQ_VHOST: /
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      REDIS_PORT: 6379
+    depends_on:
+      booking_db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - platform
+
+  # ===== BILLING SERVICE =====
+  billing_db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: ${BILLING_DB:-billing_service}
+      POSTGRES_USER: ${BILLING_DB_USER:-billing_service}
+      POSTGRES_PASSWORD: ${BILLING_DB_PASS:-billing_secret}
+    volumes:
+      - billing_db_data:/var/lib/postgresql/data
+    networks:
+      - platform
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${BILLING_DB_USER:-billing_service}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  billing:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: billing
+    volumes:
+      - ./services/billing:/var/www/html
+      - /var/www/html/vendor
+    environment:
+      APP_NAME: "Billing Service"
+      APP_ENV: ${APP_ENV:-local}
+      APP_KEY: ${BILLING_APP_KEY}
+      APP_DEBUG: "true"
+      DB_CONNECTION: pgsql
+      DB_HOST: billing_db
+      DB_PORT: 5432
+      DB_DATABASE: ${BILLING_DB:-billing_service}
+      DB_USERNAME: ${BILLING_DB_USER:-billing_service}
+      DB_PASSWORD: ${BILLING_DB_PASS:-billing_secret}
+      CACHE_DRIVER: redis
+      QUEUE_CONNECTION: rabbitmq
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-platform}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-platform_secret}
+      RABBITMQ_VHOST: /
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      REDIS_PORT: 6379
+    depends_on:
+      billing_db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - platform
+
+networks:
+  platform:
+    driver: bridge
+
+volumes:
+  rabbitmq_data:
+  redis_data:
+  auth_db_data:
+  catalog_db_data:
+  booking_db_data:
+  billing_db_data:
